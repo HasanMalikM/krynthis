@@ -1,0 +1,68 @@
+
+"""Shared scanning engine - orchestration only, no language-specific logic."""
+from __future__ import annotations
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .models import ScanResult
+from ..discovery.detectors import discover
+from ..safety.exclusions import is_excluded
+from ..safety.limits import ScanLimits
+from ..rules.registry import RuleRegistry
+from ..rules.python_rules import build_default_registry
+from ..scanners.python_scanner import scan_python_file
+
+
+LIMITATIONS = [
+    "This scanner does not prove an application is secure or insecure.",
+    "It cannot find every cryptographic operation (dynamic construction, external services).",
+    "It never collects private keys, passwords, tokens, or customer data.",
+    "It does not scan live systems or test external targets.",
+    "It never modifies or replaces customer code.",
+    "Findings are leads requiring human validation, not proof of exploitability.",
+    "Hybrid/PQC migration advice is advisory only; independent review is required before deployment.",
+]
+
+
+def scan_project(
+    project_root: str | Path,
+    limits: ScanLimits | None = None,
+    registry: RuleRegistry | None = None,
+) -> ScanResult:
+    root = Path(project_root).resolve()
+    if not root.exists() or not root.is_dir():
+        raise ValueError(f"Not a directory: {root}")
+
+    limits = limits or ScanLimits()
+    registry = registry or build_default_registry()
+
+    skipped: list[str] = []
+    warnings: list[str] = []
+
+    profile = discover(root, skipped)
+    if profile.file_count >= limits.max_total_files:
+        warnings.append(f"File count {profile.file_count} hit the limit {limits.max_total_files}; results may be partial.")
+
+    findings = []
+    rules = list(registry.all())
+
+    if "python" in profile.languages:
+        for path in root.rglob("*.py"):
+            if not path.is_file() or is_excluded(path, root):
+                continue
+            findings.extend(scan_python_file(path, root, rules, limits))
+    else:
+        warnings.append("No Python files detected; Python scanner skipped.")
+
+    # Future languages: add a branch here ONLY when its scanner exists and passes tests.
+    # if "javascript" in profile.languages: ...
+
+    return ScanResult(
+        project_root=str(root),
+        scanned_at=datetime.now(timezone.utc).isoformat(),
+        system_profile=profile,
+        findings=findings,
+        skipped_files=skipped,
+        warnings=warnings,
+        limitations=LIMITATIONS,
+    )

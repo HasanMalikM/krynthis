@@ -1,0 +1,4 @@
+sample_projects/ 
+output/ 
+__pycache__/ 
+.ipynb_checkpoints/ 
