@@ -1,4 +1,4 @@
-"""QShield Enterprise API (MVP Demo)."""
+"""Krynthis Enterprise API (MVP Demo)."""
 import shutil
 import tempfile
 import zipfile
@@ -23,7 +23,7 @@ except ImportError:
     HAS_PY7ZR = False
 
 app = FastAPI(
-    title="QShield Enterprise API",
+    title="Krynthis Enterprise API",
     description="Cryptographic Discovery & Migration Platform",
     version="0.1.0"
 )
@@ -36,7 +36,7 @@ def home_page():
     <html>
     <head>
         <meta charset="utf-8">
-        <title>QShield Enterprise - Upload</title>
+        <title>Krynthis Enterprise - Upload</title>
         <style>
             body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f9fafb; color: #333; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
             .card { background: #fff; padding: 3rem; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); text-align: center; max-width: 500px; width: 100%; }
@@ -50,7 +50,7 @@ def home_page():
     </head>
     <body>
         <div class="card">
-            <h1>QShield Enterprise</h1>
+            <h1>Krynthis Enterprise</h1>
             <p>Upload a .zip or .rar archive of your codebase. The scanner will perform a read-only analysis and generate a report.</p>
             <form action="/scan-report" method="post" enctype="multipart/form-data">
                 <input type="file" name="file" accept=".zip,.rar,.7z" required>

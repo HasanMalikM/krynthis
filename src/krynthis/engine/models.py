@@ -1,5 +1,5 @@
 
-"""Core data models for QShield Inspector findings and reports."""
+"""Core data models for Krynthis Inspector findings and reports."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict

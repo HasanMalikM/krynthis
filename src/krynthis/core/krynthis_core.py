@@ -15,7 +15,7 @@ class HybridCiphertext:
     aes_nonce: bytes
     encrypted_payload: bytes
 
-class QShieldCore:
+class KrynthisCore:
     def __init__(self):
         self.version = "hybrid-v1"
 
@@ -26,7 +26,7 @@ class QShieldCore:
         shared_secret_x25519 = ephemeral_x25519.exchange(recipient_x25519)
         mlkem_ciphertext, shared_secret_mlkem = encaps(recipient_mlkem_pub)
         combined_secret = shared_secret_x25519 + shared_secret_mlkem
-        hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"QShield-Hybrid-v1-Data-Encryption")
+        hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"Krynthis-Hybrid-v1-Data-Encryption")
         derived_key = hkdf.derive(combined_secret)
         aesgcm = AESGCM(derived_key)
         nonce = os.urandom(12)
@@ -47,7 +47,7 @@ class QShieldCore:
         shared_secret_x25519 = recipient_x25519.exchange(ephemeral_x25519_pub)
         shared_secret_mlkem = decaps(recipient_mlkem_priv, envelope.mlkem_ciphertext)
         combined_secret = shared_secret_x25519 + shared_secret_mlkem
-        hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"QShield-Hybrid-v1-Data-Encryption")
+        hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"Krynthis-Hybrid-v1-Data-Encryption")
         derived_key = hkdf.derive(combined_secret)
         aesgcm = AESGCM(derived_key)
         return aesgcm.decrypt(envelope.aes_nonce, envelope.encrypted_payload, None)
