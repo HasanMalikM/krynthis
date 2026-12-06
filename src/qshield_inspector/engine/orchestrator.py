@@ -1,4 +1,3 @@
-
 """Shared scanning engine - orchestration only, no language-specific logic."""
 from __future__ import annotations
 from datetime import datetime, timezone
@@ -46,16 +45,29 @@ def scan_project(
     findings = []
     rules = list(registry.all())
 
+    # --- Scan Python ---
     if "python" in profile.languages:
         for path in root.rglob("*.py"):
             if not path.is_file() or is_excluded(path, root):
                 continue
             findings.extend(scan_python_file(path, root, rules, limits))
-    else:
-        warnings.append("No Python files detected; Python scanner skipped.")
 
-    # Future languages: add a branch here ONLY when its scanner exists and passes tests.
-    # if "javascript" in profile.languages: ...
+    # --- Scan Java ---
+    if "java" in profile.languages:
+        for path in root.rglob("*.java"):
+            if not path.is_file() or is_excluded(path, root):
+                continue
+            findings.extend(scan_python_file(path, root, rules, limits))
+
+    # --- Scan C# ---
+    if "csharp" in profile.languages:
+        for path in root.rglob("*.cs"):
+            if not path.is_file() or is_excluded(path, root):
+                continue
+            findings.extend(scan_python_file(path, root, rules, limits))
+
+    if not profile.languages:
+        warnings.append("No supported languages detected; scanner skipped.")
 
     return ScanResult(
         project_root=str(root),
