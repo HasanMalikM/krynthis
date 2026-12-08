@@ -1,11 +1,19 @@
-[build-system] 
-requires = ["setuptools^>=68", "wheel"] 
-build-backend = "setuptools.build_meta" 
- 
-[project] 
-name = "qshield-inspector" 
-version = "0.1.0" 
-description = "Read-only cryptographic discovery scanner." 
-requires-python = ">=3.10" 
-[project.scripts] 
-qshield-inspector = "qshield_inspector.cli:main" 
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "krynthis-inspector"
+version = "0.1.0"
+description = "Read-only cryptographic discovery scanner."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+krynthis = "krynthis.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"
