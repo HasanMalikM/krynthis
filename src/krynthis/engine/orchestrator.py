@@ -21,6 +21,12 @@ LIMITATIONS = [
     "Hybrid/PQC migration advice is advisory only; independent review is required before deployment.",
 ]
 
+
+def _filter_rules_by_prefix(rules, prefixes):
+    """Return only rules whose rule_id starts with one of the given prefixes."""
+    return [r for r in rules if any(r.rule_id.startswith(p) for p in prefixes)]
+
+
 def scan_project(
     project_root: str | Path,
     limits: ScanLimits | None = None,
@@ -41,44 +47,50 @@ def scan_project(
         warnings.append(f"File count {profile.file_count} hit the limit {limits.max_total_files}; results may be partial.")
 
     findings = []
-    rules = list(registry.all())
+    all_rules = list(registry.all())
 
     # --- Scan Python ---
     if "python" in profile.languages:
+        py_rules = _filter_rules_by_prefix(all_rules, ("PY-",))
         for path in root.rglob("*.py"):
             if not path.is_file() or is_excluded(path, root): continue
-            findings.extend(scan_python_file(path, root, rules, limits))
+            findings.extend(scan_python_file(path, root, py_rules, limits))
 
     # --- Scan Java ---
     if "java" in profile.languages:
+        java_rules = _filter_rules_by_prefix(all_rules, ("JAVA-",))
         for path in root.rglob("*.java"):
             if not path.is_file() or is_excluded(path, root): continue
-            findings.extend(scan_python_file(path, root, rules, limits))
+            findings.extend(scan_python_file(path, root, java_rules, limits))
 
     # --- Scan C# ---
     if "csharp" in profile.languages:
+        cs_rules = _filter_rules_by_prefix(all_rules, ("CS-",))
         for path in root.rglob("*.cs"):
             if not path.is_file() or is_excluded(path, root): continue
-            findings.extend(scan_python_file(path, root, rules, limits))
+            findings.extend(scan_python_file(path, root, cs_rules, limits))
 
     # --- Scan JavaScript / TypeScript ---
     if "javascript" in profile.languages or "typescript" in profile.languages:
+        js_rules = _filter_rules_by_prefix(all_rules, ("JS-",))
         for ext in ["*.js", "*.ts", "*.jsx", "*.tsx"]:
             for path in root.rglob(ext):
                 if not path.is_file() or is_excluded(path, root): continue
-                findings.extend(scan_python_file(path, root, rules, limits))
+                findings.extend(scan_python_file(path, root, js_rules, limits))
 
     # --- Scan PHP ---
     if "php" in profile.languages:
+        php_rules = _filter_rules_by_prefix(all_rules, ("PHP-",))
         for path in root.rglob("*.php"):
             if not path.is_file() or is_excluded(path, root): continue
-            findings.extend(scan_python_file(path, root, rules, limits))
+            findings.extend(scan_python_file(path, root, php_rules, limits))
 
     # --- Scan Go ---
     if "go" in profile.languages:
+        go_rules = _filter_rules_by_prefix(all_rules, ("GO-",))
         for path in root.rglob("*.go"):
             if not path.is_file() or is_excluded(path, root): continue
-            findings.extend(scan_python_file(path, root, rules, limits))
+            findings.extend(scan_python_file(path, root, go_rules, limits))
 
     if not profile.languages:
         warnings.append("No supported languages detected; scanner skipped.")

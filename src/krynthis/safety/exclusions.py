@@ -1,4 +1,3 @@
-
 """Default file/folder exclusions. Secrets and sensitive data are never scanned."""
 from pathlib import Path
 
@@ -8,6 +7,8 @@ DEFAULT_EXCLUDED_DIRS = {
     "node_modules", "venv", ".venv", "env",
     "build", "dist", ".tox", ".nox",
     "site-packages", ".ipynb_checkpoints",
+    # Added to ignore test directories
+    "test", "tests", "__tests__", "spec", "specs",
 }
 
 DEFAULT_EXCLUDED_EXTENSIONS = {
@@ -27,6 +28,9 @@ DEFAULT_EXCLUDED_FILES = {
 
 DEFAULT_EXCLUDED_PATTERNS = [
     "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    # Added to ignore test files
+    "*_test.go", "*_test.py", "*_test.js", "*_test.ts",
+    "*.test.js", "*.test.ts", "*.spec.js", "*.spec.ts",
 ]
 
 

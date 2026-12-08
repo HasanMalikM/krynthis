@@ -6,10 +6,43 @@ from .languages import (
     JS_CRYPTO, JS_MD5, PHP_CRYPTO, PHP_MD5, GO_CRYPTO, GO_MD5
 )
 
+def _is_comment_or_import(line: str) -> bool:
+    """Returns True if the line is a comment or a bare import."""
+    stripped = line.strip()
+    if not stripped:
+        return True
+    # Python, JS, Go, PHP single-line comments
+    if stripped.startswith(("#", "//", "/*", "*", "--")):
+        return True
+    # Bare imports (e.g., "import hashlib" or "from crypto import AES")
+    if stripped.startswith(("import ", "from ", "require(", "use ")):
+        return True
+    return False
+
 def _line_finder(pattern: re.Pattern):
     def _detect(text: str) -> list[tuple[int, str]]:
         hits = []
+        in_block_comment = False
+        
         for i, line in enumerate(text.splitlines(), start=1):
+            # Handle multi-line block comments (/* ... */)
+            if in_block_comment:
+                if "*/" in line:
+                    in_block_comment = False
+                continue
+            if "/*" in line:
+                in_block_comment = True
+                continue
+            # Handle Python docstrings (""" ... """)
+            if line.count('"""') == 1 or line.count("'''") == 1:
+                # Very simple toggle for docstrings
+                in_block_comment = not in_block_comment
+                continue
+                
+            # Skip comments and imports
+            if _is_comment_or_import(line):
+                continue
+                
             for m in pattern.finditer(line):
                 hits.append((i, m.group(0)))
         return hits
