@@ -10,9 +10,12 @@ import tempfile
 import zipfile
 import uuid
 import shutil
-import subprocess
+import concurrent.futures
 
-# --- Database path (absolute, so it works regardless of cwd) ---
+from krynthis.engine.orchestrator import scan_project
+from krynthis.reports.html_report import to_html
+
+# --- Database path (absolute) ---
 DB_PATH = "/home/HasanMalikM/krynthis-app/training_data.db"
 
 # --- Security limits ---
@@ -28,7 +31,6 @@ app = FastAPI()
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
@@ -37,14 +39,9 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; "
-        "frame-ancestors 'none';"
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none';"
     )
     return response
-
 
 @app.get("/", response_class=HTMLResponse)
 async def homepage():
@@ -62,7 +59,7 @@ async def homepage():
                 display: flex; flex-direction: column;
                 align-items: center; 
                 min-height: 100vh;
-                overflow-y: auto; /* FIXED: Allows scrolling */
+                overflow-y: auto;
                 padding-top: 50px;
                 padding-bottom: 50px;
                 box-sizing: border-box;
@@ -175,7 +172,6 @@ async def homepage():
     </html>
     """
 
-
 @app.post("/api/scan-upload", response_class=HTMLResponse)
 @limiter.limit("5/minute")
 async def scan_upload(request: Request, file: UploadFile = File(...)):
@@ -184,10 +180,7 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
     size = file.file.tell()
     file.file.seek(0)
     if size > MAX_UPLOAD_BYTES:
-        return HTMLResponse(
-            f"<h1>Error: File exceeds {MAX_UPLOAD_MB} MB limit.</h1>",
-            status_code=413,
-        )
+        return HTMLResponse(f"<h1>Error: File exceeds {MAX_UPLOAD_MB} MB limit.</h1>", status_code=413)
 
     # 2. Generate a safe UUID filename
     temp_dir = tempfile.mkdtemp()
@@ -205,58 +198,35 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
         with zipfile.ZipFile(file_path, "r") as zf:
             total_uncompressed = sum(m.file_size for m in zf.infolist())
             if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
-                return HTMLResponse(
-                    f"<h1>Error: Uncompressed size exceeds {MAX_UNCOMPRESSED_MB} MB limit (Zip Bomb protection).</h1>",
-                    status_code=400,
-                )
+                return HTMLResponse(f"<h1>Error: Uncompressed size exceeds {MAX_UNCOMPRESSED_MB} MB limit (Zip Bomb protection).</h1>", status_code=400)
 
             real_extract_root = os.path.realpath(extract_dir)
             for member in zf.infolist():
                 target = os.path.realpath(os.path.join(extract_dir, member.filename))
                 if not target.startswith(real_extract_root + os.sep) and target != real_extract_root:
-                    return HTMLResponse(
-                        f"<h1>Error: Zip Slip detected in '{member.filename}'.</h1>",
-                        status_code=400,
-                    )
+                    return HTMLResponse(f"<h1>Error: Zip Slip detected in '{member.filename}'.</h1>", status_code=400)
                 zf.extract(member, extract_dir)
     except zipfile.BadZipFile:
         return HTMLResponse("<h1>Error: The uploaded file is not a valid .zip archive.</h1>", status_code=400)
     except Exception as e:
         return HTMLResponse(f"<h1>Error extracting file: {str(e)}</h1>", status_code=400)
 
-    # 4. Run scan in ISOLATED subprocess with 30-second timeout
+    # 4. Run scan with a 30-second timeout using a thread pool
+    def run_scan_with_timeout():
+        return scan_project(extract_dir)
+
     try:
-        # Explicit path to the virtualenv Python to ensure subprocess launches correctly
-        python_exe = "/home/HasanMalikM/.virtualenvs/krynthis-env/bin/python"
-        
-        # Pass PYTHONPATH so the subprocess finds the module
-        subprocess_env = os.environ.copy()
-        subprocess_env["PYTHONPATH"] = "/home/HasanMalikM/krynthis-app/src"
-        
-        process = subprocess.run(
-            [python_exe, "-m", "krynthis.runner", extract_dir],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env=subprocess_env
-        )
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            future = executor.submit(run_scan_with_timeout)
+            # Wait for up to 30 seconds for the scan to complete
+            result = future.result(timeout=30)
+            
+        return HTMLResponse(to_html(result))
 
-        if process.returncode != 0:
-            return HTMLResponse(
-                f"<h1>Scan Failed:</h1><pre style='color:red; background:#111; padding:20px; border-radius:8px; white-space:pre-wrap;'>{process.stderr}</pre>",
-                status_code=500,
-            )
-
-        return HTMLResponse(process.stdout)
-
-    except subprocess.TimeoutExpired:
-        return HTMLResponse(
-            "<h1>Error: Scan timed out (30 seconds). The codebase is too large or complex.</h1>",
-            status_code=408,
-        )
+    except concurrent.futures.TimeoutError:
+        return HTMLResponse("<h1>Error: Scan timed out (30 seconds). The codebase is too large or complex.</h1>", status_code=408)
     except Exception as e:
         return HTMLResponse(f"<h1>Internal Error: {str(e)}</h1>", status_code=500)
-
 
 @app.post("/api/consent")
 @limiter.limit("30/minute")
