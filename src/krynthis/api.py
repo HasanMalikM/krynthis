@@ -10,9 +10,8 @@ import tempfile
 import zipfile
 import uuid
 import shutil
-
-from krynthis.engine.orchestrator import scan_project
-from krynthis.reports.html_report import to_html
+import subprocess
+import sys
 
 # --- Database path (absolute, so it works regardless of cwd) ---
 DB_PATH = "/home/HasanMalikM/krynthis-app/training_data.db"
@@ -38,7 +37,6 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    # CSP allows inline styles/scripts (needed for our Matrix UI)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline'; "
@@ -222,8 +220,32 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
     except Exception as e:
         return HTMLResponse(f"<h1>Error extracting file: {str(e)}</h1>", status_code=400)
 
-    result = scan_project(extract_dir)
-    return to_html(result)
+    # 4. Run scan in ISOLATED subprocess with 30-second timeout
+    #    This prevents a malicious file from crashing the API or accessing the database.
+    try:
+        python_exe = sys.executable
+        process = subprocess.run(
+            [python_exe, "-m", "krynthis.runner", extract_dir],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+        if process.returncode != 0:
+            return HTMLResponse(
+                f"<h1>Scan Failed:</h1><pre>{process.stderr}</pre>",
+                status_code=500,
+            )
+
+        return HTMLResponse(process.stdout)
+
+    except subprocess.TimeoutExpired:
+        return HTMLResponse(
+            "<h1>Error: Scan timed out (30 seconds). The codebase is too large or complex.</h1>",
+            status_code=408,
+        )
+    except Exception as e:
+        return HTMLResponse(f"<h1>Internal Error: {str(e)}</h1>", status_code=500)
 
 
 @app.post("/api/consent")
