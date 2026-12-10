@@ -1,5 +1,8 @@
 from fastapi import FastAPI, Request, UploadFile, File
 from fastapi.responses import HTMLResponse
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 import sqlite3
 import json
 import os
@@ -20,7 +23,31 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_UNCOMPRESSED_MB = 500
 MAX_UNCOMPRESSED_BYTES = MAX_UNCOMPRESSED_MB * 1024 * 1024
 
+# --- Rate limiter ---
+limiter = Limiter(key_func=get_remote_address)
+
 app = FastAPI()
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    # CSP allows inline styles/scripts (needed for our Matrix UI)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "frame-ancestors 'none';"
+    )
+    return response
+
 
 @app.get("/", response_class=HTMLResponse)
 async def homepage():
@@ -148,8 +175,9 @@ async def homepage():
 
 
 @app.post("/api/scan-upload", response_class=HTMLResponse)
-async def scan_upload(file: UploadFile = File(...)):
-    # 1. Reject files over the size limit (before reading the whole thing)
+@limiter.limit("5/minute")
+async def scan_upload(request: Request, file: UploadFile = File(...)):
+    # 1. Reject files over the size limit
     file.file.seek(0, 2)
     size = file.file.tell()
     file.file.seek(0)
@@ -159,7 +187,7 @@ async def scan_upload(file: UploadFile = File(...)):
             status_code=413,
         )
 
-    # 2. Generate a safe UUID filename (never trust user-provided names)
+    # 2. Generate a safe UUID filename
     temp_dir = tempfile.mkdtemp()
     safe_filename = f"{uuid.uuid4().hex}.zip"
     file_path = os.path.join(temp_dir, safe_filename)
@@ -199,6 +227,7 @@ async def scan_upload(file: UploadFile = File(...)):
 
 
 @app.post("/api/consent")
+@limiter.limit("30/minute")
 async def save_consent(request: Request):
     data = await request.json()
     if not data.get("consent"):
