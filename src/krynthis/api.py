@@ -11,7 +11,6 @@ import zipfile
 import uuid
 import shutil
 import subprocess
-import sys
 
 # --- Database path (absolute, so it works regardless of cwd) ---
 DB_PATH = "/home/HasanMalikM/krynthis-app/training_data.db"
@@ -61,9 +60,12 @@ async def homepage():
                 color: #e2e8f0;
                 font-family: 'Segoe UI', system-ui, sans-serif;
                 display: flex; flex-direction: column;
-                align-items: center; justify-content: center;
+                align-items: center; 
                 min-height: 100vh;
-                overflow: hidden;
+                overflow-y: auto; /* FIXED: Allows scrolling */
+                padding-top: 50px;
+                padding-bottom: 50px;
+                box-sizing: border-box;
             }
             canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -1; }
             h1 { font-size: 4rem; color: #38bdf8; margin: 0 0 10px 0; font-weight: 800; letter-spacing: -2px; text-shadow: 0 0 20px rgba(56, 189, 248, 0.4); }
@@ -78,7 +80,7 @@ async def homepage():
             button { background: #38bdf8; color: #0f172a; border: none; padding: 15px; width: 100%; border-radius: 6px; font-size: 1.1rem; font-weight: 700; cursor: pointer; transition: 0.2s; box-shadow: 0 0 15px rgba(56, 189, 248, 0.3); }
             button:hover { background: #7dd3fc; }
             button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
-            #status { margin-top: 20px; font-size: 0.95rem; color: #38bdf8; display: none; }
+            #status { margin-top: 20px; font-size: 0.95rem; color: #38bdf8; display: none; word-wrap: break-word; }
         </style>
     </head>
     <body>
@@ -144,13 +146,15 @@ async def homepage():
                 const status = document.getElementById('status');
                 btn.disabled = true;
                 status.style.display = 'block';
+                status.innerHTML = 'Scanning... This may take up to 30 seconds.';
+                status.style.color = '#38bdf8';
                 const formData = new FormData();
                 formData.append('file', file);
                 try {
                     const res = await fetch('/api/scan-upload', { method: 'POST', body: formData });
                     if (!res.ok) {
                         const errText = await res.text();
-                        throw new Error(errText.substring(0, 200));
+                        throw new Error(errText);
                     }
                     const html = await res.text();
                     const w = window.open('', '_blank');
@@ -221,19 +225,25 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
         return HTMLResponse(f"<h1>Error extracting file: {str(e)}</h1>", status_code=400)
 
     # 4. Run scan in ISOLATED subprocess with 30-second timeout
-    #    This prevents a malicious file from crashing the API or accessing the database.
     try:
-        python_exe = sys.executable
+        # Explicit path to the virtualenv Python to ensure subprocess launches correctly
+        python_exe = "/home/HasanMalikM/.virtualenvs/krynthis-env/bin/python"
+        
+        # Pass PYTHONPATH so the subprocess finds the module
+        subprocess_env = os.environ.copy()
+        subprocess_env["PYTHONPATH"] = "/home/HasanMalikM/krynthis-app/src"
+        
         process = subprocess.run(
             [python_exe, "-m", "krynthis.runner", extract_dir],
             capture_output=True,
             text=True,
             timeout=30,
+            env=subprocess_env
         )
 
         if process.returncode != 0:
             return HTMLResponse(
-                f"<h1>Scan Failed:</h1><pre>{process.stderr}</pre>",
+                f"<h1>Scan Failed:</h1><pre style='color:red; background:#111; padding:20px; border-radius:8px; white-space:pre-wrap;'>{process.stderr}</pre>",
                 status_code=500,
             )
 
