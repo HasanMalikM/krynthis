@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .models import ScanResult
+from .models import ScanResult, Finding, Severity, Confidence
 from ..discovery.detectors import discover
 from ..safety.exclusions import is_excluded
 from ..safety.limits import ScanLimits
@@ -21,6 +21,36 @@ LIMITATIONS = [
     "Findings are leads requiring human validation, not proof of exploitability.",
     "Hybrid/PQC migration advice is advisory only; independent review is required before deployment.",
 ]
+
+_SEVERITY_MAP = {
+    "info": Severity.INFO,
+    "low": Severity.LOW,
+    "medium": Severity.MEDIUM,
+    "high": Severity.HIGH,
+}
+
+_CONFIDENCE_MAP = {
+    "low": Confidence.LOW,
+    "medium": Confidence.MEDIUM,
+    "high": Confidence.HIGH,
+}
+
+
+def _hit_to_finding(hit: dict, file_path: str) -> Finding:
+    """Convert a t24_ofs rule hit dict into a Finding dataclass."""
+    return Finding(
+        rule_id=hit["rule"],
+        title=hit.get("title", hit["rule"]),
+        category=hit.get("category", "t24"),
+        severity=_SEVERITY_MAP.get(hit.get("severity", "medium"), Severity.MEDIUM),
+        confidence=_CONFIDENCE_MAP.get(hit.get("confidence", "low"), Confidence.LOW),
+        file_path=file_path,
+        line_number=None,
+        evidence=hit.get("evidence", ""),
+        description=hit.get("description", ""),
+        recommendation=hit.get("recommendation", "Review manually."),
+        tags=["t24", hit.get("location", "")],
+    )
 
 
 def _filter_rules_by_prefix(rules, prefixes):
@@ -114,16 +144,7 @@ def scan_project(
             continue
         rel = str(path.relative_to(root))
         for hit in t24_hits:
-            findings.append({
-                "rule_id": hit["rule"],
-                "severity": hit["severity"],
-                "file": rel,
-                "line": 0,
-                "description": hit["description"],
-                "evidence": hit.get("evidence", ""),
-                "why": hit.get("why", ""),
-                "location": hit.get("location", ""),
-            })
+            findings.append(_hit_to_finding(hit, rel))
 
     if not profile.languages:
         warnings.append("No supported languages detected; scanner skipped.")
