@@ -1,7 +1,7 @@
 """
 T24 / Temenos Transact scanner.
 Covers:
-- OFS (Open Financial Services) protocol strings
+- OFS (Open Financial Services) protocol strings (literal and dynamic)
 - TAFJ Java API (com.temenos.t24.api.*)
 - InfoBasic / jBC routines (.b, .jbc)
 - INSERTS (no-extension files inside t24lib jars)
@@ -13,8 +13,12 @@ import os
 # OFS parsing
 # ---------------------------------------------------------------------------
 
-# OFS native format candidate: quoted string starting with a T24 operation
-OFS_CANDIDATE = re.compile(r'["\']([A-Z][A-Z0-9.]+,[^"\']{25,})["\']')
+# OFS candidate: quoted string starting with a T24 operation, optionally
+# prefixed with SENDOFS, and at least 15 chars after the first comma.
+# Relaxed from the original {25,} so shorter real-world OFS headers match.
+OFS_CANDIDATE = re.compile(
+    r'["\'](?:SENDOFS\s+)?([A-Z][A-Z0-9.]+,[^"\']{15,})["\']'
+)
 
 # T24 application names commonly used as OFS operations
 T24_OPERATIONS = {
@@ -30,6 +34,18 @@ OFS_CONCAT = re.compile(
     r'["\'][A-Z][A-Z0-9.]+,[^"\']*["\']\s*\+|'
     r'\+\s*["\'][^"\']*DEBIT\.ACCT\.NO|'
     r'\+\s*["\'][^"\']*CREDIT\.ACCT\.NO'
+)
+
+# OFS variable concatenation: ofs += ..., ofs = ofs + ..., ofsHeader + ...
+OFS_VAR_CONCAT = re.compile(
+    r'(?:ofs|OFS|ofsHeader|ofsBody|ofsMsg|ofsRequest)\s*(?:\+=|=.*\+)',
+    re.IGNORECASE
+)
+
+# OFS header construction function calls
+OFS_HEADER_FUNC = re.compile(
+    r'(?:prepareHeader|buildOfs|createOfs|sendOfs|executeOfs)\s*\([^)]*\)',
+    re.IGNORECASE
 )
 
 # Weak digest patterns in T24/TAFJ context
@@ -187,6 +203,7 @@ def scan_t24_ofs(source_code: str) -> list:
     ofs_messages = parse_ofs_strings(source_code)
     if ofs_messages:
         findings.extend(check_ofs_rules(ofs_messages, source_code))
+
     # Catch OFS concatenation even if the full string isn't in one literal
     concat_match = OFS_CONCAT.search(source_code)
     if concat_match:
@@ -202,6 +219,47 @@ def scan_t24_ofs(source_code: str) -> list:
             "why": "Concatenated OFS fields allow attackers to inject extra field assignments and redirect funds.",
             "recommendation": "Use structured OFS builders instead of raw string concatenation. Validate and sanitize all field values.",
         })
+
+    # T24-OFS-006: OFS variable concatenation (ofs += ..., ofs = ofs + ...)
+    var_concat = OFS_VAR_CONCAT.search(source_code)
+    if var_concat and (
+        "FUNDS.TRANSFER" in source_code
+        or "ENQUIRY.SELECT" in source_code
+        or "DEBIT.ACCT.NO" in source_code
+    ):
+        findings.append({
+            "rule": "T24-OFS-006",
+            "severity": "high",
+            "confidence": "medium",
+            "title": "OFS request built via variable concatenation",
+            "category": "t24_ofs",
+            "location": "OFS variable construction",
+            "description": "OFS request assembled through variable concatenation, not a static literal.",
+            "evidence": var_concat.group(0)[:120],
+            "why": "Dynamic OFS construction makes field injection harder to audit statically.",
+            "recommendation": "Use structured OFS builder API instead of raw string concatenation.",
+        })
+
+    # T24-OFS-007: OFS header construction function call
+    header_func = OFS_HEADER_FUNC.search(source_code)
+    if header_func and (
+        "ENQUIRY.SELECT" in source_code
+        or "FUNDS.TRANSFER" in source_code
+        or "DEBIT.ACCT.NO" in source_code
+    ):
+        findings.append({
+            "rule": "T24-OFS-007",
+            "severity": "medium",
+            "confidence": "low",
+            "title": "OFS header constructed dynamically",
+            "category": "t24_ofs",
+            "location": "OFS header function",
+            "description": "OFS header built by function call rather than static string.",
+            "evidence": header_func.group(0)[:100],
+            "why": "Dynamic header construction may hide hardcoded credentials or injection points.",
+            "recommendation": "Review header construction function for credential handling and input validation.",
+        })
+
     findings.extend(check_tafj_java(source_code))
     findings.extend(check_jbc(source_code))
     return findings
