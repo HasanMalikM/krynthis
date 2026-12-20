@@ -81,18 +81,30 @@ def check_ofs_rules(ofs_messages: list, source_code: str) -> list:
         data = msg.get("data", "")
 
         # T24-OFS-001: plaintext password in OFS auth (USER/PASS/COMPANY)
+        # Flag any non-empty password segment unless it's clearly a variable
+        # reference ($VAR, {var}, VAR.x, %var).
         auth_parts = auth.split("/")
         if len(auth_parts) >= 2:
             pw = auth_parts[1].strip()
-            if (pw and not pw.startswith("$") and not pw.startswith("{")
-                    and not pw.isupper() and len(pw) > 2):
+            is_variable = (
+                not pw
+                or pw.startswith("$")
+                or pw.startswith("{")
+                or pw.startswith("VAR.")
+                or pw.startswith("%")
+            )
+            if not is_variable and len(pw) >= 2:
                 findings.append({
                     "rule": "T24-OFS-001",
                     "severity": "high",
+                    "confidence": "medium",
+                    "title": "Plaintext password in OFS auth",
+                    "category": "t24_ofs",
                     "location": "OFS auth section",
                     "description": "OFS request contains a plaintext password in USER/PASS/COMPANY.",
                     "evidence": f"Auth: {auth[:80]}",
                     "why": "OFS auth is USER/PASS/COMPANY. Hardcoded passwords in integration code leak credentials.",
+                    "recommendation": "Load OFS credentials from environment variables or a secrets manager. Never hardcode in source.",
                 })
 
         # T24-OFS-004: DEBIT.ACCT.NO with string concatenation => injection
@@ -101,10 +113,14 @@ def check_ofs_rules(ofs_messages: list, source_code: str) -> list:
                 findings.append({
                     "rule": "T24-OFS-004",
                     "severity": "critical",
+                    "confidence": "medium",
+                    "title": "OFS account field built with string concatenation",
+                    "category": "t24_ofs",
                     "location": "OFS DATA section",
                     "description": "Account field in OFS request built with string concatenation. OFS Field Injection risk.",
                     "evidence": f"Data: {data[:120]}",
                     "why": "Attackers can inject extra OFS fields (e.g. DEBIT.CURRENCY::=EGP,DEBIT.ACCT.NO::=attacker) to redirect funds.",
+                    "recommendation": "Validate and sanitize all values before concatenation. Use structured OFS builders rather than raw strings.",
                 })
 
         # T24-OFS-005: weak digest in OFS-related code
@@ -112,10 +128,14 @@ def check_ofs_rules(ofs_messages: list, source_code: str) -> list:
             findings.append({
                 "rule": "T24-OFS-005",
                 "severity": "medium",
+                "confidence": "low",
+                "title": "Weak digest near OFS code",
+                "category": "t24_ofs",
                 "location": "OFS integration code",
                 "description": "Weak digest algorithm (MD5/SHA1) found near OFS code.",
                 "evidence": "Pattern match: MD5 or SHA1 near OFS strings",
                 "why": "Weak digests undermine integrity of OFS message signing.",
+                "recommendation": "Replace MD5/SHA1 with SHA-256 or stronger.",
             })
 
     return findings
@@ -128,10 +148,14 @@ def check_tafj_java(source_code: str) -> list:
         findings.append({
             "rule": "T24-TAFJ-001",
             "severity": "medium",
+            "confidence": "low",
+            "title": "TAFJ API with weak digest",
+            "category": "t24_tafj",
             "location": "TAFJ Java extension",
             "description": "TAFJ API used alongside weak digest (MD5/SHA1).",
             "evidence": "com.temenos.t24.api.* with MD5/SHA1",
             "why": "TAFJ extensions should use SHA-256 or stronger for integrity.",
+            "recommendation": "Migrate digest calls to SHA-256/SHA-512.",
         })
     return findings
 
@@ -145,10 +169,14 @@ def check_jbc(source_code: str) -> list:
             findings.append({
                 "rule": "T24-JBC-001",
                 "severity": "medium",
+                "confidence": "low",
+                "title": f"Weak crypto call in jBC: {algo}",
+                "category": "t24_jbc",
                 "location": "InfoBasic/jBC routine",
                 "description": f"Weak crypto call CALL {algo} in jBC routine.",
                 "evidence": m.group(0),
                 "why": f"{algo} is cryptographically broken and should be replaced with SHA-256/AES.",
+                "recommendation": f"Replace CALL {algo} with a SHA-256 or AES equivalent.",
             })
     return findings
 
@@ -159,6 +187,21 @@ def scan_t24_ofs(source_code: str) -> list:
     ofs_messages = parse_ofs_strings(source_code)
     if ofs_messages:
         findings.extend(check_ofs_rules(ofs_messages, source_code))
+    # Catch OFS concatenation even if the full string isn't in one literal
+    concat_match = OFS_CONCAT.search(source_code)
+    if concat_match:
+        findings.append({
+            "rule": "T24-OFS-004",
+            "severity": "high",
+            "confidence": "medium",
+            "title": "OFS string concatenation detected",
+            "category": "t24_ofs",
+            "location": "OFS string construction",
+            "description": "OFS request built via string concatenation. OFS Field Injection risk.",
+            "evidence": concat_match.group(0)[:120],
+            "why": "Concatenated OFS fields allow attackers to inject extra field assignments and redirect funds.",
+            "recommendation": "Use structured OFS builders instead of raw string concatenation. Validate and sanitize all field values.",
+        })
     findings.extend(check_tafj_java(source_code))
     findings.extend(check_jbc(source_code))
     return findings
