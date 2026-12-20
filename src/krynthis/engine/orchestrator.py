@@ -10,6 +10,7 @@ from ..safety.limits import ScanLimits
 from ..rules.registry import RuleRegistry
 from ..rules.python_rules import build_default_registry
 from ..scanners.python_scanner import scan_python_file
+from .t24_ofs import scan_t24_ofs, is_t24_file
 
 LIMITATIONS = [
     "This scanner does not prove an application is secure or insecure.",
@@ -91,6 +92,38 @@ def scan_project(
         for path in root.rglob("*.go"):
             if not path.is_file() or is_excluded(path, root): continue
             findings.extend(scan_python_file(path, root, go_rules, limits))
+
+    # --- Scan T24 / Temenos Transact files ---
+    # Covers OFS strings, TAFJ Java API, InfoBasic/jBC routines, INSERTS files.
+    # Runs regardless of detected language profile because T24 repos often
+    # mix .java, .b, .jbc and no-extension INSERTS files.
+    t24_files = []
+    for path in root.rglob("*"):
+        if not path.is_file() or is_excluded(path, root):
+            continue
+        if is_t24_file(str(path)):
+            t24_files.append(path)
+
+    for path in t24_files:
+        try:
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        t24_hits = scan_t24_ofs(content)
+        if not t24_hits:
+            continue
+        rel = str(path.relative_to(root))
+        for hit in t24_hits:
+            findings.append({
+                "rule_id": hit["rule"],
+                "severity": hit["severity"],
+                "file": rel,
+                "line": 0,
+                "description": hit["description"],
+                "evidence": hit.get("evidence", ""),
+                "why": hit.get("why", ""),
+                "location": hit.get("location", ""),
+            })
 
     if not profile.languages:
         warnings.append("No supported languages detected; scanner skipped.")
