@@ -1,7 +1,7 @@
-sample_projects/ 
-output/ 
-__pycache__/ 
-.ipynb_checkpoints/ 
+sample_projects/
+output/
+__pycache__/
+.ipynb_checkpoints/
 training_data.db
 *.db
 .env
@@ -9,4 +9,12 @@ training_data.db
 venv/
 env/
 *.pyc
-*.egg-info/
+*.egg-info/*.txt
+
+# Copilot artifacts & local keys
+data/copilot_index/*
+Krynthis_*.pdf
+eval/results.json
+New Text Document.txt
+API KEY*.txt
+*KEY*.txt
