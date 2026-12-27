@@ -11,9 +11,13 @@ import zipfile
 import uuid
 import shutil
 import concurrent.futures
+from dotenv import load_dotenv
+
+load_dotenv()  # --- COPILOT ADDED ---
 
 from krynthis.engine.orchestrator import scan_project
 from krynthis.reports.html_report import to_html
+from krynthis.copilot.router import router as copilot_router  # --- COPILOT ADDED ---
 
 # --- Database path (absolute) ---
 DB_PATH = "/home/HasanMalikM/krynthis-app/training_data.db"
@@ -30,6 +34,8 @@ limiter = Limiter(key_func=get_remote_address)
 app = FastAPI()
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.include_router(copilot_router)  # --- COPILOT ADDED ---
+
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
@@ -42,6 +48,7 @@ async def add_security_headers(request: Request, call_next):
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none';"
     )
     return response
+
 
 @app.get("/", response_class=HTMLResponse)
 async def homepage():
@@ -172,6 +179,7 @@ async def homepage():
     </html>
     """
 
+
 @app.post("/api/scan-upload", response_class=HTMLResponse)
 @limiter.limit("5/minute")
 async def scan_upload(request: Request, file: UploadFile = File(...)):
@@ -218,15 +226,14 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
     try:
         with concurrent.futures.ThreadPoolExecutor() as executor:
             future = executor.submit(run_scan_with_timeout)
-            # Wait for up to 30 seconds for the scan to complete
             result = future.result(timeout=30)
-            
         return HTMLResponse(to_html(result))
 
     except concurrent.futures.TimeoutError:
         return HTMLResponse("<h1>Error: Scan timed out (30 seconds). The codebase is too large or complex.</h1>", status_code=408)
     except Exception as e:
         return HTMLResponse(f"<h1>Internal Error: {str(e)}</h1>", status_code=500)
+
 
 @app.post("/api/consent")
 @limiter.limit("30/minute")
