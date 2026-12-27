@@ -13,11 +13,11 @@ import shutil
 import concurrent.futures
 from dotenv import load_dotenv
 
-load_dotenv()  # --- COPILOT ADDED ---
+load_dotenv()
 
 from krynthis.engine.orchestrator import scan_project
 from krynthis.reports.html_report import to_html
-from krynthis.copilot.router import router as copilot_router  # --- COPILOT ADDED ---
+from krynthis.copilot.router import router as copilot_router
 
 # --- Database path (absolute) ---
 DB_PATH = "/home/HasanMalikM/krynthis-app/training_data.db"
@@ -34,7 +34,7 @@ limiter = Limiter(key_func=get_remote_address)
 app = FastAPI()
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-app.include_router(copilot_router)  # --- COPILOT ADDED ---
+app.include_router(copilot_router)
 
 
 @app.middleware("http")
@@ -85,12 +85,25 @@ async def homepage():
             button:hover { background: #7dd3fc; }
             button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
             #status { margin-top: 20px; font-size: 0.95rem; color: #38bdf8; display: none; word-wrap: break-word; }
+
+            /* --- Copilot chat --- */
+            .copilot-card { margin-top: 24px; }
+            .copilot-row { display: flex; gap: 8px; }
+            .copilot-input { flex: 1; padding: 12px; border-radius: 6px; border: 1px solid #334155; background: #020617; color: #e2e8f0; font-size: 1rem; }
+            .copilot-input:focus { outline: none; border-color: #38bdf8; }
+            .copilot-btn { width: auto; padding: 12px 20px; }
+            #copilot-answer { margin-top: 16px; text-align: left; font-size: 0.95rem; color: #cbd5e1; display: none; line-height: 1.5; }
+            #copilot-answer .ans-text { color: #f1f5f9; margin-bottom: 10px; }
+            #copilot-answer .cite { display: inline-block; font-size: 0.8rem; background: #1e293b; border: 1px solid #334155; color: #38bdf8; padding: 2px 8px; border-radius: 4px; margin: 2px 4px 0 0; }
+            #copilot-answer .verified { font-size: 0.8rem; color: #22c55e; margin-top: 8px; }
+            #copilot-answer .verified.bad { color: #ef4444; }
         </style>
     </head>
     <body>
         <canvas id="matrix"></canvas>
         <h1>Krynthis</h1>
         <p class="subtitle">Cryptographic Discovery for the Post-Quantum Era</p>
+
         <div class="card">
             <p>Upload a codebase archive (.zip) to instantly map your cryptographic assets, identify quantum-vulnerable algorithms (RSA, MD5, SHA-1), and generate a compliance-ready report.</p>
             <div class="checks">
@@ -105,6 +118,17 @@ async def homepage():
             </div>
             <div id="status">Scanning... This may take up to 30 seconds.</div>
         </div>
+
+        <div class="card copilot-card">
+            <h2 style="color:#38bdf8; margin-top:0; font-size:1.4rem;">Ask Krynthis Copilot</h2>
+            <p style="margin-bottom:16px;">Ask about T24 OFS, TAFJ, or jBC rules from the Krynthis rule docs. Answers are citation-grounded and verified.</p>
+            <div class="copilot-row">
+                <input id="copilot-q" class="copilot-input" type="text" placeholder="e.g. What does OFS-006 flag?" />
+                <button class="copilot-btn" onclick="askCopilot()" id="copilot-btn">Ask</button>
+            </div>
+            <div id="copilot-answer"></div>
+        </div>
+
         <script>
             const canvas = document.getElementById('matrix');
             const ctx = canvas.getContext('2d');
@@ -128,6 +152,7 @@ async def homepage():
                 }
             }
             setInterval(drawMatrix, 40);
+
             const fileInput = document.getElementById('file-upload');
             const dropzone = document.getElementById('dropzone');
             fileInput.addEventListener('change', () => {
@@ -139,6 +164,7 @@ async def homepage():
                     dropzone.style.color = '#bae6fd';
                 }
             });
+
             async function runScan() {
                 if (!fileInput.files.length) { alert("Please select a .zip file first."); return; }
                 const file = fileInput.files[0];
@@ -174,6 +200,47 @@ async def homepage():
                     btn.disabled = false;
                 }
             }
+
+            async function askCopilot() {
+                const q = document.getElementById('copilot-q').value.trim();
+                const btn = document.getElementById('copilot-btn');
+                const out = document.getElementById('copilot-answer');
+                if (!q) return;
+                btn.disabled = true;
+                btn.innerText = 'Thinking...';
+                out.style.display = 'block';
+                out.innerHTML = '<span style="color:#64748b">Retrieving and verifying...</span>';
+
+                try {
+                    const res = await fetch('/api/copilot/query', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ question: q })
+                    });
+                    if (!res.ok) throw new Error(await res.text());
+                    const data = await res.json();
+
+                    let html = '<div class="ans-text">' + data.answer.replace(/</g, '&lt;') + '</div>';
+                    if (data.citations && data.citations.length) {
+                        data.citations.forEach(c => {
+                            html += '<span class="cite">' + c.source + ' p.' + c.page + '</span>';
+                        });
+                    }
+                    html += '<div class="verified ' + (data.verified ? '' : 'bad') + '">' +
+                            (data.verified ? '✓ Verified grounded answer' : '✗ Unverified') +
+                            ' · Grounding score: ' + data.grounding_score + '</div>';
+                    out.innerHTML = html;
+                } catch (e) {
+                    out.innerHTML = '<span style="color:#ef4444">Error: ' + e.message + '</span>';
+                } finally {
+                    btn.disabled = false;
+                    btn.innerText = 'Ask';
+                }
+            }
+
+            document.getElementById('copilot-q').addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') { e.preventDefault(); askCopilot(); }
+            });
         </script>
     </body>
     </html>
@@ -183,14 +250,12 @@ async def homepage():
 @app.post("/api/scan-upload", response_class=HTMLResponse)
 @limiter.limit("5/minute")
 async def scan_upload(request: Request, file: UploadFile = File(...)):
-    # 1. Reject files over the size limit
     file.file.seek(0, 2)
     size = file.file.tell()
     file.file.seek(0)
     if size > MAX_UPLOAD_BYTES:
         return HTMLResponse(f"<h1>Error: File exceeds {MAX_UPLOAD_MB} MB limit.</h1>", status_code=413)
 
-    # 2. Generate a safe UUID filename
     temp_dir = tempfile.mkdtemp()
     safe_filename = f"{uuid.uuid4().hex}.zip"
     file_path = os.path.join(temp_dir, safe_filename)
@@ -201,7 +266,6 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
     extract_dir = os.path.join(temp_dir, "extracted")
     os.makedirs(extract_dir, exist_ok=True)
 
-    # 3. Safe extraction: Zip Slip + Zip Bomb protection
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             total_uncompressed = sum(m.file_size for m in zf.infolist())
@@ -219,7 +283,6 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
     except Exception as e:
         return HTMLResponse(f"<h1>Error extracting file: {str(e)}</h1>", status_code=400)
 
-    # 4. Run scan with a 30-second timeout using a thread pool
     def run_scan_with_timeout():
         return scan_project(extract_dir)
 
@@ -228,7 +291,6 @@ async def scan_upload(request: Request, file: UploadFile = File(...)):
             future = executor.submit(run_scan_with_timeout)
             result = future.result(timeout=30)
         return HTMLResponse(to_html(result))
-
     except concurrent.futures.TimeoutError:
         return HTMLResponse("<h1>Error: Scan timed out (30 seconds). The codebase is too large or complex.</h1>", status_code=408)
     except Exception as e:
