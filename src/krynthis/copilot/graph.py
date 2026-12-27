@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import time
 from typing import TypedDict, List, Optional
 
 import httpx
@@ -25,7 +26,7 @@ class AgentState(TypedDict):
 
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-1.5-flash")
+GEMINI_CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
 
 
 def _client() -> httpx.Client:
@@ -35,8 +36,9 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=60.0)
 
 
-def _gemini_call(system: str, user: str, json_mode: bool = False) -> str:
-    """Call Gemini generateContent and return the text response."""
+def _gemini_call(system: str, user: str, json_mode: bool = False,
+                 max_retries: int = 3) -> str:
+    """Call Gemini generateContent with retry on 503."""
     key = os.getenv("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set.")
@@ -49,21 +51,26 @@ def _gemini_call(system: str, user: str, json_mode: bool = False) -> str:
     if json_mode:
         payload["generationConfig"]["responseMimeType"] = "application/json"
 
-    with _client() as c:
-        r = c.post(url, json=payload)
+    last_err = None
+    for attempt in range(max_retries):
+        with _client() as c:
+            r = c.post(url, json=payload)
+        if r.status_code == 503:
+            last_err = r.text
+            time.sleep(5 * (attempt + 1))
+            continue
         if r.status_code >= 400:
             raise RuntimeError(f"Gemini error {r.status_code}: {r.text[:300]}")
         data = r.json()
-
-    try:
-        return data["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError) as e:
-        raise RuntimeError(f"Unexpected Gemini response: {json.dumps(data)[:300]}") from e
+        try:
+            return data["candidates"][0]["content"]["parts"][0]["text"]
+        except (KeyError, IndexError) as e:
+            raise RuntimeError(f"Unexpected Gemini response: {json.dumps(data)[:300]}") from e
+    raise RuntimeError(f"Gemini 503 after {max_retries} retries: {str(last_err)[:200]}")
 
 
 def _gemini_json(system: str, user: str) -> dict:
     raw = _gemini_call(system, user, json_mode=True)
-    # Gemini JSON mode usually returns clean JSON, but strip fences if any
     raw = raw.strip()
     if raw.startswith("```"):
         raw = re.sub(r"^```[a-z]*\n?", "", raw)
@@ -96,7 +103,8 @@ def grade_node(state: AgentState) -> AgentState:
             chunk=d.page_content[:1500],
         )
         data = _gemini_json(prompts.GRADE_SYSTEM, user)
-        if data.get("is_relevant"):
+        # Accept both field names (Gemini sometimes returns 'relevant')
+        if data.get("is_relevant") or data.get("relevant"):
             relevant.append(d)
 
     trace = state["trace"] + [f"grade -> {len(relevant)}/{len(state['documents'])}"]
@@ -157,12 +165,17 @@ def verify_node(state: AgentState) -> AgentState:
         answer=state["generation"],
     )
     data = _gemini_json(prompts.VERIFY_SYSTEM, user)
+    # Accept both field names
+    supported = data.get("supported")
+    if supported is None:
+        supported = data.get("is_supported", False)
+    score = data.get("grounding_score", 0.0)
     return {
         **state,
-        "grounding_status": bool(data.get("supported")),
-        "grounding_score": float(data.get("grounding_score", 0.0)),
+        "grounding_status": bool(supported),
+        "grounding_score": float(score),
         "trace": state["trace"] + [
-            f"verify supported={data.get('supported')} score={data.get('grounding_score', 0):.2f}"
+            f"verify supported={supported} score={score:.2f}"
         ],
     }
 

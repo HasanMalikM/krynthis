@@ -2,14 +2,17 @@ REFUSAL = "Not covered in Krynthis's documents."
 
 GRADE_SYSTEM = """You are a strict relevance grader for Krynthis documentation.
 Given a question and one retrieved chunk, decide if the chunk contains
-information that could help answer it. Return JSON only."""
+information that could help answer it.
+Return JSON with EXACTLY these keys:
+{"is_relevant": true or false, "reason": "short explanation"}
+Do not use any other key names."""
 
 GRADE_USER = """Question: {question}
 
 Chunk (source {source}, page {page}):
 \"\"\"{chunk}\"\"\"
 
-Is this chunk relevant?"""
+Is this chunk relevant? Return JSON only."""
 
 REWRITE_SYSTEM = """Rewrite the question to be more specific and keyword-rich for
 vector search over Krynthis scan reports and rule documentation. Return only
@@ -53,10 +56,10 @@ GENERATE_STRICT_USER = (
 
 VERIFY_SYSTEM = """You are a hallucination verifier for Krynthis Copilot.
 For each factual claim in the ANSWER, check whether it is explicitly entailed
-by the CONTEXT chunks. Return JSON with:
-- supported: true only if ALL claims are entailed
-- unsupported_claims: list of claims not entailed
-- grounding_score: fraction of claims supported (0.0-1.0)"""
+by the CONTEXT chunks.
+Return JSON with EXACTLY these keys:
+{"supported": true or false, "unsupported_claims": ["..."], "grounding_score": 0.0-1.0}
+Do not use any other key names."""
 
 VERIFY_USER = """CONTEXT:
 {context}
@@ -64,4 +67,4 @@ VERIFY_USER = """CONTEXT:
 ANSWER:
 {answer}
 
-Verify every claim."""
+Verify every claim. Return JSON only."""
