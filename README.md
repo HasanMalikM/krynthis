@@ -23,7 +23,7 @@ Krynthis scans your codebase in seconds, mapping cryptographic assets and identi
 ---
 
 ## 📊 Real-World Proof
-We ran Krynthis against **Paramiko** (a popular 173-file Python SSH library). 
+We ran Krynthis against **Paramiko** (a popular 173-file Python SSH library).
 *   **Files Scanned:** 173
 *   **Time:** 3 seconds
 *   **Vulnerabilities Found:** 111 cryptographic references, including 30 High-Severity issues.
@@ -32,7 +32,97 @@ We ran Krynthis against **Paramiko** (a popular 173-file Python SSH library).
 
 ---
 
+## 🤖 Krynthis Copilot (Agentic RAG)
+
+Ask questions about a Krynthis scan report or rule set and get citation-grounded answers. A LangGraph pipeline retrieves chunks, grades relevance, drafts an answer with `[Source p.X]` citations, then a Verifier node blocks unsupported claims before returning.
+
+### Pipeline
+
+```
+[Question]
+   │
+   ▼
+1. Retrieve ──── numpy cosine similarity over Gemini embeddings
+   │
+   ▼
+2. Grade ─────── LLM decides if each chunk is relevant
+   │  (if nothing relevant → rewrite query once, retry)
+   ▼
+3. Generate ──── drafts an answer with [Source p.X] citations
+   │
+   ▼
+4. Verify ────── checks every claim is entailed by the context
+   │  (if unsupported → regenerate with stricter prompt, max 2 loops)
+   ▼
+[JSON: answer + citations + grounding_score + trace]
+```
+
+### Endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/copilot/ingest` | `X-Copilot-Key` | Index `docs/rules/*.md` + latest `Krynthis_*.pdf` |
+| `POST` | `/api/copilot/query` | none | Ask a question, get cited answer |
+
+### Example
+
+```bash
+curl -X POST https://HasanMalikM.pythonanywhere.com/api/copilot/query \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What does OFS-006 flag?"}'
+```
+
+```json
+{
+  "answer": "T24-OFS-006 flags OFS requests assembled through variable concatenation ... [T24-OFS-006.md p.1]",
+  "verified": true,
+  "retries": 0,
+  "grounding_score": 1.0,
+  "citations": [{"source": "T24-OFS-006.md", "page": 1, "snippet": "..."}]
+}
+```
+
+Out-of-scope questions (e.g. about CBOM generation, the supervised FP model, or a planned Rust rewrite) are refused:
+
+```json
+{
+  "answer": "Not covered in Krynthis's documents.",
+  "verified": true,
+  "citations": []
+}
+```
+
+### Evaluation
+
+10-question benchmark — 7 answerable + 3 trap questions:
+
+```
+Refusal accuracy:      3/3 = 100%
+Grounded answer acc.:  7/7 = 100%
+```
+
+Run:
+
+```bash
+PYTHONPATH=src python eval/run_eval.py
+```
+
+### Architecture
+
+- **Orchestration:** LangGraph (state machine with conditional retry loop)
+- **Embeddings:** Gemini `gemini-embedding-001` via httpx (no local model, no torch)
+- **Vector store:** numpy cosine similarity (~40 chunks; no FAISS needed)
+- **LLM:** Gemini `gemini-3.5-flash-lite` via httpx
+- **Citations:** regex extraction of `[Source p.X]` markers, grounded against retrieved chunks
+
+### Live
+
+`POST https://HasanMalikM.pythonanywhere.com/api/copilot/query`
+
+---
+
 ## 🛠️ How to Use (CLI)
+
 ```bash
 # Scan a project
 python -m krynthis.cli scan sample_projects/demo_app -o output/report
@@ -41,3 +131,23 @@ python -m krynthis.cli scan sample_projects/demo_app -o output/report
 cd src
 uvicorn krynthis.api:app --reload
 # Open http://localhost:8000
+```
+
+---
+
+## 🧪 Copilot local dev
+
+```bash
+pip install -r requirements-copilot.txt
+cp .env.example .env   # fill GEMINI_API_KEY, COPILOT_API_KEY, PA_PROXY (PA only)
+
+# Ingest rule docs + latest PDF report
+PYTHONPATH=src python -c "from dotenv import load_dotenv; load_dotenv(); \
+  from krynthis.copilot.ingestion import ingest_default_corpus; \
+  print(ingest_default_corpus())"
+
+# Ask a question
+PYTHONPATH=src python -c "from dotenv import load_dotenv; load_dotenv(); \
+  from krynthis.copilot.graph import run_copilot_query; \
+  import json; print(json.dumps(run_copilot_query('What does OFS-006 flag?'), indent=2))"
+```
