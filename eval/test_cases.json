@@ -1,0 +1,12 @@
+[
+  {"question": "What does OFS-006 flag?", "expected_type": "answerable"},
+  {"question": "What does T24-OFS-001 detect?", "expected_type": "answerable"},
+  {"question": "What is the severity of T24-OFS-004?", "expected_type": "answerable"},
+  {"question": "What does T24-OFS-005 look for?", "expected_type": "answerable"},
+  {"question": "What is T24-TAFJ-001 about?", "expected_type": "answerable"},
+  {"question": "What does T24-JBC-001 detect?", "expected_type": "answerable"},
+  {"question": "What is the severity of T24-OFS-007?", "expected_type": "answerable"},
+  {"question": "Does Krynthis support CBOM generation today?", "expected_type": "unanswerable"},
+  {"question": "What is the accuracy of the supervised false-positive model?", "expected_type": "unanswerable"},
+  {"question": "When does the Rust rewrite ship in v2?", "expected_type": "unanswerable"}
+]
