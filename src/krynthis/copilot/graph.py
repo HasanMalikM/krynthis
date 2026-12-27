@@ -37,8 +37,8 @@ def _client() -> httpx.Client:
 
 
 def _gemini_call(system: str, user: str, json_mode: bool = False,
-                 max_retries: int = 3) -> str:
-    """Call Gemini generateContent with retry on 503."""
+                 max_retries: int = 4) -> str:
+    """Call Gemini generateContent with retry on 429 (quota) and 503 (high demand)."""
     key = os.getenv("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set.")
@@ -55,9 +55,10 @@ def _gemini_call(system: str, user: str, json_mode: bool = False,
     for attempt in range(max_retries):
         with _client() as c:
             r = c.post(url, json=payload)
-        if r.status_code == 503:
+        if r.status_code in (429, 503):
             last_err = r.text
-            time.sleep(5 * (attempt + 1))
+            # Backoff: 10s, 20s, 30s, 40s — gives the RPM window time to reset
+            time.sleep(10 * (attempt + 1))
             continue
         if r.status_code >= 400:
             raise RuntimeError(f"Gemini error {r.status_code}: {r.text[:300]}")
@@ -66,7 +67,7 @@ def _gemini_call(system: str, user: str, json_mode: bool = False,
             return data["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError) as e:
             raise RuntimeError(f"Unexpected Gemini response: {json.dumps(data)[:300]}") from e
-    raise RuntimeError(f"Gemini 503 after {max_retries} retries: {str(last_err)[:200]}")
+    raise RuntimeError(f"Gemini 429/503 after {max_retries} retries: {str(last_err)[:200]}")
 
 
 def _gemini_json(system: str, user: str) -> dict:
@@ -103,7 +104,6 @@ def grade_node(state: AgentState) -> AgentState:
             chunk=d.page_content[:1500],
         )
         data = _gemini_json(prompts.GRADE_SYSTEM, user)
-        # Accept both field names (Gemini sometimes returns 'relevant')
         if data.get("is_relevant") or data.get("relevant"):
             relevant.append(d)
 
@@ -165,7 +165,6 @@ def verify_node(state: AgentState) -> AgentState:
         answer=state["generation"],
     )
     data = _gemini_json(prompts.VERIFY_SYSTEM, user)
-    # Accept both field names
     supported = data.get("supported")
     if supported is None:
         supported = data.get("is_supported", False)
