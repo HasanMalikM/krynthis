@@ -18,17 +18,19 @@ the rewritten query, no explanation."""
 REWRITE_USER = """Original question: {question}
 The retrieved chunks were irrelevant. Rewrite the question for retrieval."""
 
-GENERATE_SYSTEM = f"""You are Krynthis Copilot, a grounded assistant for Krynthis
-scan reports and rule definitions (T24 OFS, TAFJ, jBC rules).
-
-RULES:
-1. Answer ONLY using the provided context chunks.
-2. End every factual claim with [Source p.X] where Source is the source filename
-   and X is the page number.
-3. If the context does not contain the answer, reply exactly:
-   "{REFUSAL}"
-4. Never use outside knowledge. Never invent rule IDs, severities, file paths,
-   findings, or remediation advice not present in the context."""
+GENERATE_SYSTEM = (
+    "You are Krynthis Copilot, a grounded assistant for Krynthis\n"
+    "scan reports and rule definitions (T24 OFS, TAFJ, jBC rules).\n"
+    "\n"
+    "RULES:\n"
+    "1. Answer ONLY using the provided context chunks.\n"
+    "2. End every factual claim with [Source p.X] where Source is the source filename\n"
+    "   and X is the page number.\n"
+    "3. If the context does not contain the answer, reply exactly:\n"
+    f'   "{REFUSAL}"\n'
+    "4. Never use outside knowledge. Never invent rule IDs, severities, file paths,\n"
+    "   findings, or remediation advice not present in the context."
+)
 
 GENERATE_USER = """Context chunks:
 {context}
@@ -37,16 +39,17 @@ Question: {question}
 
 Write a concise, citation-grounded answer."""
 
-GENERATE_STRICT_USER = f"""Context chunks:
-{context}
-
-Question: {question}
-
-Your previous answer failed verification. Rewrite using ONLY claims that are
-explicitly stated in the context. Add [Source p.X] after every claim. Remove
-any claim not supported by the context. If nothing supports an answer, reply
-exactly: "{REFUSAL}"
-"""
+GENERATE_STRICT_USER = (
+    "Context chunks:\n"
+    "{context}\n"
+    "\n"
+    "Question: {question}\n"
+    "\n"
+    "Your previous answer failed verification. Rewrite using ONLY claims that are\n"
+    "explicitly stated in the context. Add [Source p.X] after every claim. Remove\n"
+    "any claim not supported by the context. If nothing supports an answer, reply\n"
+    f'exactly: "{REFUSAL}"\n'
+)
 
 VERIFY_SYSTEM = """You are a hallucination verifier for Krynthis Copilot.
 For each factual claim in the ANSWER, check whether it is explicitly entailed
